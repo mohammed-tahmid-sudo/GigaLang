@@ -60,8 +60,8 @@ public:
       std::cerr << Color::GREEN << "  ";
       for (unsigned i = 1; i < loc.col; ++i)
         std::cerr << ' ';
-      std::cerr << "^";
-      std::cerr << Color::RESET << "\n";
+      // std::cerr << "^";
+      // std::cerr << Color::RESET << "\n";
     }
 
     // ── optional fix-it hint

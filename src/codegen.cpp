@@ -1,9 +1,11 @@
+#include "Diagnosis.h"
 #include "lexer.h"
 #include "utils.h"
 #include <alloca.h>
 #include <ast.h>
 #include <colors.h>
 #include <cstddef>
+#include <exception>
 #include <iostream>
 #include <llvm-21/llvm/TargetParser/Triple.h>
 #include <llvm/ADT/ArrayRef.h>
@@ -162,7 +164,7 @@ CodegenResults AssignmentNode::codegen(CodegenContext &cc) {
   CodegenResults RHS = rhs->codegen(cc);
 
   if (!LHS.ActualValueButAsAPointer || !RHS.ActualValue) {
-    std::cerr << "The Problem sis at AssignmentNode" << std::endl;
+    throw std::runtime_error("YOU MESSED UP");
   }
 
   return {
@@ -804,7 +806,6 @@ CodegenResults ArrayLiteralNode::codegen(CodegenContext &cc) {
 
   return {array, array, std::move(resultType)};
 }
-
 
 CodegenResults ArrayAccessNode::codegen(CodegenContext &cc) {
   auto [arrayPtr, arrayType] = cc.lookupVariable(arrayName);

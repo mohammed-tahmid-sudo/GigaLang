@@ -2,7 +2,6 @@
 #include "lexer.h"
 #include <Diagnosis.h>
 #include <cctype>
-#include <charconv>
 #include <colors.h>
 #include <cstdint>
 #include <cstdlib>
@@ -77,7 +76,8 @@ Token Parser::Consume() {
   if (x < input.size()) {
     return input[x++];
   }
-  throw std::runtime_error("Attempted to consume past end of input");
+  throw Diagnostics::FatalError("You are not responsible for this error, The "
+                                "developers who built this compiler are");
 }
 
 Token Parser::Expect(TokenType tk) {
@@ -109,7 +109,7 @@ SystemType Parser::ParseType() {
   }
 
   if (!(Peek().type == IDENTIFIER || Peek().type == TYPES)) {
-    throw std::runtime_error("PROBLEM AT COMPUTE TYPE");
+    diag.error(loc(), "Expected types or structs instead of " + Peek().value);
   }
 
   if (Peek().type == IDENTIFIER) {
@@ -181,16 +181,13 @@ std::unique_ptr<ast> Parser::ParseFactor() {
       return std::make_unique<CastNode>(
           std::move(v), std::make_unique<SystemType>(ActualType));
     }
-    throw std::runtime_error("VAL IS A NULLPTR");
+    diag.error(loc(), "Invalid Syntax after (");
 
   } else if (Peek().type == TokenType::LBRACKET) {
     Consume();
     std::vector<std::unique_ptr<ast>> elements;
 
     while (Peek().type != TokenType::RBRACKET) {
-      if (Peek().type == TokenType::EOF_TOKEN) {
-        throw std::runtime_error("Unexpected EOF in array literal");
-      }
       elements.push_back(ParseExpression());
       if (Peek().type == TokenType::COMMA) {
         Consume();
@@ -240,8 +237,8 @@ std::unique_ptr<ast> Parser::ParseFactor() {
   } else if (Peek().type == CHAR_LITERAL) {
     Token val = Consume();
     if (val.value.size() < 1) {
-      throw std::runtime_error("Expected a single value as a char but got" +
-                               std::to_string(val.value.size()));
+      diag.error(loc(), "Expected a single char value as the char but got " +
+                            std::to_string(val.value.size()) + "many values");
     }
     return std::make_unique<CharNode>(val.value[0]);
   } else if (Peek().type == SYSCALL) {
@@ -286,19 +283,6 @@ std::unique_ptr<ast> Parser::ParseFactor() {
     }
   }
 }
-std::unique_ptr<ast> Parser::ParsePointerFileld() {
-  // std::unique_ptr<ast> left = ParseFactor();
-  // while (Peek().type == DASHGREATER) {
-  //   Consume();
-  //   auto right = Expect(IDENTIFIER);
-  //   left =
-  //       std::make_unique<PointerFieldAccessNode>(std::move(left),
-  //       right.value);
-  // }
-  // return left;
-  std::runtime_error("Calling me");
-  return nullptr;
-}
 
 std::unique_ptr<ast> Parser::ParseField() {
   std::unique_ptr<ast> left = ParseFactor();
@@ -328,7 +312,8 @@ std::unique_ptr<ast> Parser::ParseTerm() {
     std::unique_ptr<ast> right = ParseField();
 
     if (!right)
-      throw std::runtime_error("EXPECTED A NUMBER AFTER * OR /");
+      diag.error(loc(),
+                 "Expected a number or an expressin after *(mul) or /(div)");
 
     left = std::make_unique<BinaryOperationNode>(type, std::move(left),
                                                  std::move(right));
@@ -344,7 +329,8 @@ std::unique_ptr<ast> Parser::ParseAddSub() {
     Consume();
     std::unique_ptr<ast> right = ParseTerm();
     if (!right)
-      throw std::runtime_error("Expected expression after + or -");
+      diag.error(loc(),
+                 "Expected a number or an expressin after +(plus) or -(minus)");
     left = std::make_unique<BinaryOperationNode>(type, std::move(left),
                                                  std::move(right));
   }
@@ -360,7 +346,8 @@ std::unique_ptr<ast> Parser::ParseComparison() {
     Consume();
     std::unique_ptr<ast> right = ParseAddSub();
     if (!right)
-      throw std::runtime_error("Expected expression after comparison");
+      diag.error(loc(), "Expected expression after comparison");
+
     left = std::make_unique<BinaryOperationNode>(type, std::move(left),
                                                  std::move(right));
   }
@@ -372,6 +359,8 @@ std::unique_ptr<ast> Parser::ParseAssignment() {
   if (Peek().type == EQ) {
     Consume();
     auto right = ParseExpression();
+    if (!right)
+      diag.error(loc(), "Expected expression after =");
     left = std::make_unique<AssignmentNode>(std::move(left), std::move(right));
   }
   return left;
@@ -384,7 +373,7 @@ std::unique_ptr<ast> Parser::ParseExpression() {
     Consume();
     std::unique_ptr<ast> right = ParseComparison();
     if (!right)
-      throw std::runtime_error("Expected expression after &&");
+      diag.error(loc(), "Expected expression after &&");
     left = std::make_unique<BinaryOperationNode>(type, std::move(left),
                                                  std::move(right));
   }
@@ -398,12 +387,7 @@ std::unique_ptr<VariableDeclareNode> Parser::ParseVariable() {
   Expect(TokenType::COLON);
   SystemType type;
 
-  // if (Peek().type == TokenType::TYPES || Peek().type ==
-  // TokenType::IDENTIFIER) {
   type = ParseType();
-  // } else {
-  //   throw std::runtime_error("Expected TYPES or IDENTIFIER");
-  // }
   std::unique_ptr<ast> val = nullptr;
   if (Peek().type == TokenType::EQ) {
     Consume();
@@ -489,8 +473,7 @@ std::unique_ptr<CompoundNode> Parser::ParseCompound() {
     }
     std::unique_ptr<ast> val = ParseStatement();
     if (!val) {
-      throw std::runtime_error("ERROR: Invalid syntax " +
-                               std::string(tokenName(Peek().type)));
+      diag.error(loc(), "Syntax error");
     }
     vals.push_back(std::move(val));
   }
@@ -511,14 +494,14 @@ std::unique_ptr<IfNode> Parser::ParseIfElse() {
   Expect(LPAREN);
   auto args = ParseExpression();
   if (!args) {
-    throw std::runtime_error("If statement missing condition");
+    diag.error(loc(), "If statement Expected arguments");
   }
 
   Expect(RPAREN);
   std::unique_ptr<ast> TrueBlock = ParseStatement();
 
   if (!TrueBlock) {
-    throw std::runtime_error("If statement missing TrueBlock");
+    diag.error(loc(), "If satement Expected TrueBlock");
   }
 
   std::unique_ptr<ast> ElseBlock = nullptr;
@@ -527,7 +510,7 @@ std::unique_ptr<IfNode> Parser::ParseIfElse() {
     Consume();
     ElseBlock = ParseStatement();
     if (!ElseBlock) {
-      throw std::runtime_error("If statement missing ElseBlock");
+      diag.error(loc(), "If satement Expected ElesBlock");
     }
   }
 
@@ -618,16 +601,16 @@ std::unique_ptr<ast> Parser::ParseStatement() {
     Consume();
   } else {
     if (auto v = ParseExpression()) {
-      // Expect(SEMICOLON);
       return v;
     } else {
       if (Peek().type == SEMICOLON)
         return nullptr;
 
-      throw Diagnostics::FatalError("Unexpected Token " +
-                                    std::string(tokenName(Peek().type)));
+      diag.error(loc(), "Syntax error: " + Peek().value);
     }
   }
+  diag.error(loc(), "Syntax error " + Peek().value);
+  return nullptr;
 }
 
 std::vector<std::unique_ptr<ast>> Parser::Parse() {
@@ -641,10 +624,8 @@ std::vector<std::unique_ptr<ast>> Parser::Parse() {
 
     auto stmt = ParseStatement();
     if (!stmt) {
-      throw std::runtime_error(std::string("Unexpected token in Parse(): ") +
-                               tokenName(Peek().type));
+      diag.error(loc(), "Invalid Syntax");
     }
-
     output.push_back(std::move(stmt));
   }
   return output;
