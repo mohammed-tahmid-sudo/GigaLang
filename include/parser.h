@@ -2,6 +2,7 @@
 #include <ast.h>
 #include <lexer.h>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 class Parser {
@@ -15,13 +16,13 @@ public:
       : input(inp), cc(s), diag(diag) {}
   CodegenContext &getCodegenContext() { return cc; }
 
-  // HELPER 
+  // HELPER
   SourceLoc loc();
 
   Token Peek();
   Token PeekNext();
   Token Consume();
-  Token Expect(TokenType tk);
+  Token Expect(TokenType tk, const std::string &msg = "");
   SystemType ParseType();
   // END HELPER
 

@@ -80,14 +80,17 @@ Token Parser::Consume() {
                                 "developers who built this compiler are");
 }
 
-Token Parser::Expect(TokenType tk) {
+Token Parser::Expect(TokenType tk, const std::string &msg) {
   if (Peek().type == tk) {
     return Consume();
   }
 
-  diag.error(loc(), "expected '" + std::string(tokenName(tk)) + "', got '" +
-                        tokenName(Peek().type) + "'");
-
+  if (msg.empty()) {
+    diag.error(loc(), "expected '" + std::string(tokenName(tk)) + "', got '" +
+                          tokenName(Peek().type) + "'");
+  } else {
+    diag.error(loc(), msg);
+  }
   throw Diagnostics::FatalError("parse failure");
 }
 
@@ -228,7 +231,8 @@ std::unique_ptr<ast> Parser::ParseFactor() {
     } else if (Peek().type == LBRACKET) {
       Consume();
       auto val = ParseExpression();
-      Expect(RBRACKET);
+      Expect(RBRACKET,
+             "Expected ] after [ while accesing an array accessing arrays");
 
       return std::make_unique<ArrayAccessNode>(name.value, std::move(val));
     } else {
@@ -673,75 +677,68 @@ void saveIRAndCompile(llvm::Module *module, const std::string &filename) {
   std::cout << "Executable created: " << exeFile << std::endl;
 }
 
-// int main() {
-//   std::string src = R"(
-//   func main() -> U32 {
-//   	let a:U32[5] = [32412, 22, 3, 4, 5];
-// 	let b:*U32 = a;
-// 	return a[0]; 
-//   }
-//
-//   )";
-//
-//   std::vector<std::string> sourceLines;
-//   {
-//     std::istringstream ss(src);
-//     std::string line;
-//     while (std::getline(ss, line))
-//       sourceLines.push_back(line);
-//   }
-//
-//   Diagnostics diag(sourceLines);
-//
-//   // --- Lexical Analysis ---
-//   Lexer lexer(src);
-//   auto program = lexer.lexer();
-//
-//   std::cout << "Tokens:\n";
-//   int count = 0;
-//   for (const auto &stmt : program) {
-//     std::cout << tokenName(stmt.type) << ":'" << stmt.value << "'  ";
-//     count++;
-//     if (count % 5 == 0) // 5 tokens per line
-//       std::cout << "\n";
-//   }
-//   if (count % 5 != 0)
-//     std::cout << "\n"; // print final newline if needed
-//
-//   std::cout << Colors::BOLD << Colors::RED
-//             << "\n-------------------------------PARSED-AST--------------------"
-//                "------------------\n"
-//             << Colors::RESET << std::endl;
-//
-//   // --- Parsing ---
-//   Parser parser(program, "MYMODULE", diag);
-//   auto astNodes = parser.Parse();
-//
-//   // std::cout << "AST Nodes:\n";
-//   // for (auto &v : astNodes) {
-//   //   std::cout << v->repr() << std::endl;
-//   // }
-//
-//   auto &cc = parser.getCodegenContext();
-//   for (auto &v : astNodes) {
-//     try {
-//       v->codegen(cc);
-//     } catch (const std::exception &e) {
-//       std::cerr << "Codegen error: " << e.what() << std::endl;
-//     }
-//   }
-//
-//   std::cout << Colors::BOLD << Colors::RED
-//             << "\n-------------------------------LLVM_IR-----------------------"
-//                "---------------\n"
-//             << Colors::RESET << std::endl;
-//   printIRWithLineNumbers(cc.Module.get());
-//
-//   std::cout << Colors::BOLD << Colors::RED
-//             << "\n-------------------------------COMPILED_OUTPUT---------------"
-//                "-----------------------\n"
-//             << Colors::RESET << std::endl;
-//
-//   saveIRAndCompile(cc.Module.get(), "output");
-//   return 0;
-// }
+int main() {
+  std::string src = R"(
+  func main() -> U32 {
+  	let a:U32[3];
+	a[i = 11;
+	return 0; 
+  }
+  )";
+
+  std::vector<std::string> sourceLines;
+  {
+    std::istringstream ss(src);
+    std::string line;
+    while (std::getline(ss, line))
+      sourceLines.push_back(line);
+  }
+
+  Diagnostics diag(sourceLines);
+
+  // --- Lexical Analysis ---
+  Lexer lexer(src);
+  auto program = lexer.lexer();
+
+  std::cout << "Tokens:\n";
+  int count = 0;
+  for (const auto &stmt : program) {
+    std::cout << tokenName(stmt.type) << ":'" << stmt.value << "'  ";
+    count++;
+    if (count % 5 == 0) // 5 tokens per line
+      std::cout << "\n";
+  }
+  if (count % 5 != 0)
+    std::cout << "\n"; // print final newline if needed
+
+  std::cout << Colors::BOLD << Colors::RED
+            << "\n-------------------------------PARSED-AST--------------------"
+               "------------------\n"
+            << Colors::RESET << std::endl;
+
+  Parser parser(program, "MYMODULE", diag);
+  auto astNodes = parser.Parse();
+
+  auto &cc = parser.getCodegenContext();
+  for (auto &v : astNodes) {
+    try {
+      v->codegen(cc);
+    } catch (const std::exception &e) {
+      std::cerr << "Codegen error: " << e.what() << std::endl;
+    }
+  }
+
+  std::cout << Colors::BOLD << Colors::RED
+            << "\n-------------------------------LLVM_IR-----------------------"
+               "---------------\n"
+            << Colors::RESET << std::endl;
+  printIRWithLineNumbers(cc.Module.get());
+
+  std::cout << Colors::BOLD << Colors::RED
+            << "\n-------------------------------COMPILED_OUTPUT---------------"
+               "-----------------------\n"
+            << Colors::RESET << std::endl;
+
+  saveIRAndCompile(cc.Module.get(), "output");
+  return 0;
+}
