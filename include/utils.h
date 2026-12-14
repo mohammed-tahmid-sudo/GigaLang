@@ -81,3 +81,9 @@ struct CodegenContext {
 void show_debug(std::string &msg);
 
 llvm::Type *ComputeType(SystemType &type, CodegenContext &cc);
+
+struct SourceLoc {
+  std::string file;
+  unsigned line;
+  unsigned col;
+};

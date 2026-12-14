@@ -46,6 +46,7 @@ target_link_libraries(GigaLang PRIVATE ${LLVM_LIBS})
 target_compile_options(GigaLang PRIVATE
     -fexceptions
     -g
+    -O0
     -Wall
     -Wextra 
 )

@@ -18,6 +18,7 @@
 
 struct ast {
   virtual ~ast() = default;
+  virtual 
   virtual CodegenResults codegen(CodegenContext &cc) = 0;
 };
 
