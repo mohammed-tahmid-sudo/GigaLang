@@ -687,63 +687,56 @@ void saveIRAndCompile(llvm::Module *module, const std::string &filename) {
 
 int main() {
   std::string src = R"(
-  func main() -> U32 {
-
-    // 1. Missing semicolon
-    let a: U32 = 10;
-
-    // 2. Missing closing array bracket
-    let arr: U32[5];
-
-    // 3. Invalid expression
-    let b: U32 = 10 + 12 ;
-
     func add(x: U32, y: U32) -> U32 {
         return x + y;
     }
+  func main() -> U32 {
 
-    // 5. Missing closing parenthesis in if
-    if (a > b ) {
+    // // 1. Missing semicolon
+    // let a: U32 = 10;
+    //
+    // // 2. Missing closing array bracket
+    // let arr: U32[5];
+    //
+    // // 3. Invalid expression
+    // let b: U32 = 10 + 12 ;
+    //
+    //
+    // // 5. Missing closing parenthesis in if
+    // if (a > b ) {
+    //     return 1;
+    // }
+    //
+    // // 6. Missing expression after operator
+    // let c: U32 = 10 * 21;
+    //
+    // // 7. Missing right-hand side of assignment
+    // a = 23;
+    //
+    // // 8. Missing closing bracket in array access
+    // arr[1] = 20;
+    //
+    // // 9. Empty function argument
+    // // add(10, 23, 20);
+    //
+    // // 10. Missing function argument
+    // // add(10, );
+    //
+    // // 11. Missing struct field colon
+    // struct Person [
+    //     age: U32,
+    //     name: *U8 
+    // ];
+    //
+    // // 13. Unexpected comma
+    // let d: U32 = 10;
+    //
+    // let e: U32 = (10 + 20);
+    //
+    // 16. Missing closing brace
+    if (1 == 1) {
         return 1;
     }
-
-    // 6. Missing expression after operator
-    let c: U32 = 10 * 21;
-
-    // 7. Missing right-hand side of assignment
-    a = 23;
-
-    // 8. Missing closing bracket in array access
-    arr[1] = 20;
-
-    // 9. Empty function argument
-    add(10, 23, 20);
-
-    // 10. Missing function argument
-    add(10, );
-
-    // 11. Missing struct field colon
-    struct Person [
-        age: U32,
-        name: STRING
-    ];
-
-    // 12. Missing field name after pointer access
-    let ptr: *U32;
-    ptr->a = 20;
-
-    // 13. Unexpected comma
-    let d: U32 = 10;
-
-    // 14. Missing return expression
-    return ;
-
-    // 15. Missing closing parenthesis
-    let e: U32 = (10 + 20);
-
-    16. Missing closing brace
-    if (a == b) {
-        return 1;
 
     return 0;
 }
