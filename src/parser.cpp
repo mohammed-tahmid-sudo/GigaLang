@@ -1,5 +1,6 @@
 #include "ast.h"
 #include "lexer.h"
+#include "utils.h"
 #include <Diagnosis.h>
 #include <cctype>
 #include <colors.h>
@@ -141,18 +142,23 @@ SystemType Parser::ParseType() {
 
 std::unique_ptr<ast> Parser::ParseFactor() {
   if (Peek().type == TokenType::INT_LITERAL) {
+
+    SourceLoc start = loc();
     std::string val = Peek().value;
 
     std::uint8_t size = GetIntegerSize(val);
 
     Consume();
-    return std::make_unique<IntegerNode>(val, size, true);
+    SourceLoc end = loc();
+    return std::make_unique<IntegerNode>(val, size, true, codeloc{start, end});
   } else if (Peek().type == TokenType::FLOAT_LITERAL) {
+    SourceLoc start = loc();
     std::string val = Peek().value;
     Consume();
-    return std::make_unique<FloatNode>(val, 64);
+    SourceLoc end = loc();
+    return std::make_unique<FloatNode>(val, 64, codeloc{start, end});
   } else if (Peek().type == TokenType::BOOLEAN_LITERAL) {
-
+    SourceLoc start = loc();
     Token tok = Peek();
 
     for (auto &val : tok.value) {
@@ -161,18 +167,23 @@ std::unique_ptr<ast> Parser::ParseFactor() {
 
     if (tok.value == "TRUE") {
       Consume();
-      return std::make_unique<BooleanNode>(true);
+      SourceLoc end = loc();
+      return std::make_unique<BooleanNode>(true, codeloc{start, end});
     }
 
     Consume();
-    return std::make_unique<BooleanNode>(false);
+    SourceLoc end = loc();
+    return std::make_unique<BooleanNode>(false, codeloc{start, end});
   } else if (Peek().type == STRING_LITERAL) {
+    SourceLoc start = loc();
     std::string value = Peek().value;
     Consume();
-    return std::make_unique<StringNode>(value);
+    SourceLoc end = loc();
+    return std::make_unique<StringNode>(value, codeloc{start, end});
   }
 
   else if (Peek().type == TokenType::LPAREN) {
+    SourceLoc start = loc();
     Consume();
     if (auto val = ParseExpression()) {
       Expect(TokenType::RPAREN);
@@ -184,11 +195,13 @@ std::unique_ptr<ast> Parser::ParseFactor() {
       auto v = ParseExpression();
 
       return std::make_unique<CastNode>(
-          std::move(v), std::make_unique<SystemType>(ActualType));
+          std::move(v), std::make_unique<SystemType>(ActualType),
+          codeloc{start, loc()});
     }
     diag.error(loc(), "Invalid Syntax after (");
 
   } else if (Peek().type == TokenType::LBRACKET) {
+    SourceLoc start = loc();
     Consume();
     std::vector<std::unique_ptr<ast>> elements;
 
@@ -202,9 +215,12 @@ std::unique_ptr<ast> Parser::ParseFactor() {
     }
 
     Expect(TokenType::RBRACKET);
-    return std::make_unique<ArrayLiteralNode>(std::move(elements));
+    SourceLoc end = loc();
+    return std::make_unique<ArrayLiteralNode>(std::move(elements),
+                                              codeloc{start, end});
   } else if (Peek().type == TokenType::IDENTIFIER) {
 
+    SourceLoc start = loc();
     Token name = Peek();
     Consume();
     if (Peek().type == LPAREN) {
@@ -229,25 +245,30 @@ std::unique_ptr<ast> Parser::ParseFactor() {
 
       Expect(RPAREN);
 
-      return std::make_unique<CallNode>(name.value, std::move(args));
+      return std::make_unique<CallNode>(name.value, std::move(args),
+                                        codeloc{start, loc()});
     } else if (Peek().type == LBRACKET) {
       Consume();
       auto val = ParseExpression();
       Expect(RBRACKET,
              "Expected ] after [ while accesing an array accessing arrays");
 
-      return std::make_unique<ArrayAccessNode>(name.value, std::move(val));
+      return std::make_unique<ArrayAccessNode>(name.value, std::move(val),
+                                               codeloc{start, loc()});
     } else {
-      return std::make_unique<VariableReferenceNode>(name.value);
+      return std::make_unique<VariableReferenceNode>(name.value,
+                                                     codeloc{start, loc()});
     }
   } else if (Peek().type == CHAR_LITERAL) {
+    SourceLoc start = loc();
     Token val = Consume();
     if (val.value.size() < 1) {
       diag.error(loc(), "Expected a single char value as the char but got " +
                             std::to_string(val.value.size()) + "many values");
     }
-    return std::make_unique<CharNode>(val.value[0]);
+    return std::make_unique<CharNode>(val.value[0], codeloc{start, loc()});
   } else if (Peek().type == SYSCALL) {
+    SourceLoc start = loc();
     Consume();
     Expect(LPAREN);
     // Token name = Expect(STRING_LITERAL);
@@ -267,16 +288,22 @@ std::unique_ptr<ast> Parser::ParseFactor() {
 
     Expect(RPAREN);
 
-    return std::make_unique<SyscallNode>(std::stoi(name.value),
-                                         std::move(args));
+    return std::make_unique<SyscallNode>(std::stoi(name.value), std::move(args),
+                                         codeloc{start, loc()});
   } else if (Peek().type == ANDPERCENT) {
+    SourceLoc start = loc();
     Consume();
-    return std::make_unique<PointerReferenceNode>(ParseExpression());
+    auto value = ParseExpression();
+    return std::make_unique<PointerReferenceNode>(std::move(value),
+                                                  codeloc{start, loc()});
   } else if (Peek().type == STAR) {
+    SourceLoc start = loc();
     Consume();
     // std::cout << "STARPARS PEEK:" << Peek().value << "\n";
 
-    return std::make_unique<DeReferenceNode>(ParseExpression());
+    auto value = ParseExpression();
+    return std::make_unique<DeReferenceNode>(std::move(value),
+                                             codeloc{start, loc()});
     return nullptr;
   } else {
     if (Peek().type == SEMICOLON) {
@@ -291,6 +318,7 @@ std::unique_ptr<ast> Parser::ParseFactor() {
 }
 
 std::unique_ptr<ast> Parser::ParseField() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseFactor();
   while (Peek().type == DOT || Peek().type == DASHGREATER) {
     TokenType type = Peek().type;
@@ -299,16 +327,18 @@ std::unique_ptr<ast> Parser::ParseField() {
     Token right = Expect(IDENTIFIER);
 
     if (type == DOT) {
-      left = std::make_unique<FieldAccessNode>(std::move(left), right.value);
+      left = std::make_unique<FieldAccessNode>(std::move(left), right.value,
+                                               codeloc{start, loc()});
     } else {
-      left = std::make_unique<PointerFieldAccessNode>(std::move(left),
-                                                      right.value);
+      left = std::make_unique<PointerFieldAccessNode>(
+          std::move(left), right.value, codeloc{start, loc()});
     }
   }
   return left;
 }
 
 std::unique_ptr<ast> Parser::ParseTerm() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseField();
   while (Peek().type == TokenType::STAR || Peek().type == TokenType::SLASH) {
     TokenType type = Peek().type;
@@ -321,14 +351,15 @@ std::unique_ptr<ast> Parser::ParseTerm() {
       diag.error(loc(),
                  "Expected a number or an expressin after *(mul) or /(div)");
 
-    left = std::make_unique<BinaryOperationNode>(type, std::move(left),
-                                                 std::move(right));
+    left = std::make_unique<BinaryOperationNode>(
+        type, std::move(left), std::move(right), codeloc{start, loc()});
   }
 
   return left;
 }
 
 std::unique_ptr<ast> Parser::ParseAddSub() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseTerm();
   while (Peek().type == TokenType::PLUS || Peek().type == TokenType::MINUS) {
     TokenType type = Peek().type;
@@ -337,13 +368,14 @@ std::unique_ptr<ast> Parser::ParseAddSub() {
     if (!right)
       diag.error(loc(),
                  "Expected a number or an expressin after +(plus) or -(minus)");
-    left = std::make_unique<BinaryOperationNode>(type, std::move(left),
-                                                 std::move(right));
+    left = std::make_unique<BinaryOperationNode>(
+        type, std::move(left), std::move(right), codeloc{start, loc()});
   }
   return left;
 }
 
 std::unique_ptr<ast> Parser::ParseComparison() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseAddSub();
   while (Peek().type == TokenType::GT || Peek().type == TokenType::GTE ||
          Peek().type == TokenType::LT || Peek().type == TokenType::LTE ||
@@ -354,25 +386,28 @@ std::unique_ptr<ast> Parser::ParseComparison() {
     if (!right)
       diag.error(loc(), "Expected expression after comparison");
 
-    left = std::make_unique<BinaryOperationNode>(type, std::move(left),
-                                                 std::move(right));
+    left = std::make_unique<BinaryOperationNode>(
+        type, std::move(left), std::move(right), codeloc{start, loc()});
   }
   return left;
 }
 
 std::unique_ptr<ast> Parser::ParseAssignment() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseComparison();
   if (Peek().type == EQ) {
     Consume();
     auto right = ParseExpression();
     if (!right)
       diag.error(loc(), "Expected expression after =");
-    left = std::make_unique<AssignmentNode>(std::move(left), std::move(right));
+    left = std::make_unique<AssignmentNode>(std::move(left), std::move(right),
+                                            codeloc{start, loc()});
   }
   return left;
 }
 
 std::unique_ptr<ast> Parser::ParseExpression() {
+  SourceLoc start = loc();
   std::unique_ptr<ast> left = ParseAssignment();
   while (Peek().type == TokenType::AND) {
     TokenType type = Peek().type;
@@ -380,13 +415,14 @@ std::unique_ptr<ast> Parser::ParseExpression() {
     std::unique_ptr<ast> right = ParseComparison();
     if (!right)
       diag.error(loc(), "Expected expression after &&");
-    left = std::make_unique<BinaryOperationNode>(type, std::move(left),
-                                                 std::move(right));
+    left = std::make_unique<BinaryOperationNode>(
+        type, std::move(left), std::move(right), codeloc{start, loc()});
   }
   return left;
 }
 
 std::unique_ptr<VariableDeclareNode> Parser::ParseVariable() {
+  SourceLoc start = loc();
   Expect(TokenType::LET);
   Token name = Expect(TokenType::IDENTIFIER);
 
@@ -403,10 +439,12 @@ std::unique_ptr<VariableDeclareNode> Parser::ParseVariable() {
   Expect(TokenType::SEMICOLON);
 
   return std::make_unique<VariableDeclareNode>(
-      name.value, std::move(val), std::make_unique<SystemType>(type));
+      name.value, std::move(val), std::make_unique<SystemType>(type),
+      codeloc{start, loc()});
 }
 
 std::unique_ptr<FunctionNode> Parser::ParseFunction() {
+  SourceLoc start = loc();
   Expect(TokenType::FUNC);
   bool varidicType = false;
   Token name = Expect(TokenType::IDENTIFIER);
@@ -462,12 +500,14 @@ std::unique_ptr<FunctionNode> Parser::ParseFunction() {
   if (!block)
     diag.error(loc(), "function '" + name.value + "' has no body");
 
-  return std::make_unique<FunctionNode>(
-      name.value, std::move(args), std::move(block),
-      std::make_unique<SystemType>(rettype), varidicType);
+  return std::make_unique<FunctionNode>(name.value, std::move(args),
+                                        std::move(block),
+                                        std::make_unique<SystemType>(rettype),
+                                        varidicType, codeloc{start, loc()});
 }
 
 std::unique_ptr<CompoundNode> Parser::ParseCompound() {
+  SourceLoc start = loc();
   std::vector<std::unique_ptr<ast>> vals;
 
   Expect(LBRACE);
@@ -491,17 +531,20 @@ std::unique_ptr<CompoundNode> Parser::ParseCompound() {
 
   Expect(RBRACE);
 
-  return std::make_unique<CompoundNode>(std::move(vals));
+  return std::make_unique<CompoundNode>(std::move(vals), codeloc{start, loc()});
 }
+
 std::unique_ptr<ReturnNode> Parser::ParseReturn() {
+  SourceLoc start = loc();
   Expect(RETURN);
   auto val = ParseExpression();
 
   Expect(SEMICOLON);
-  return std::make_unique<ReturnNode>(std::move(val));
+  return std::make_unique<ReturnNode>(std::move(val), codeloc{start, loc()});
 }
 
 std::unique_ptr<IfNode> Parser::ParseIfElse() {
+  SourceLoc start = loc();
   Expect(IF);
   Expect(LPAREN);
   auto args = ParseExpression();
@@ -527,20 +570,23 @@ std::unique_ptr<IfNode> Parser::ParseIfElse() {
   }
 
   return std::make_unique<IfNode>(std::move(args), std::move(TrueBlock),
-                                  std::move(ElseBlock));
+                                  std::move(ElseBlock), codeloc{start, loc()});
 }
 
 std::unique_ptr<WhileNode> Parser::ParseWhile() {
+  SourceLoc start = loc();
   Expect(WHILE);
 
   auto args = ParseExpression();
 
   auto block = ParseStatement();
 
-  return std::make_unique<WhileNode>(std::move(args), std::move(block));
+  return std::make_unique<WhileNode>(std::move(args), std::move(block),
+                                     codeloc{start, loc()});
 }
 
 std::unique_ptr<ForNode> Parser::ParseFor() {
+  SourceLoc start = loc();
   Expect(FOR);
   Expect(LPAREN);
 
@@ -559,10 +605,12 @@ std::unique_ptr<ForNode> Parser::ParseFor() {
   auto body = ParseStatement();
 
   return std::make_unique<ForNode>(std::move(init), std::move(condition),
-                                   std::move(incremnt), std::move(body));
+                                   std::move(incremnt), std::move(body),
+                                   codeloc{start, loc()});
 }
 
 std::unique_ptr<StructCreateNode> Parser::ParseStruct() {
+  SourceLoc start = loc();
   Expect(STRUCT);
   Token name = Expect(IDENTIFIER);
   Expect(LBRACKET);
@@ -585,7 +633,8 @@ std::unique_ptr<StructCreateNode> Parser::ParseStruct() {
   }
   Expect(RBRACKET);
   Expect(SEMICOLON);
-  return std::make_unique<StructCreateNode>(name.value, std::move(types));
+  return std::make_unique<StructCreateNode>(name.value, std::move(types),
+                                            codeloc{start, loc()});
 }
 
 std::unique_ptr<ast> Parser::ParseStatement() {
@@ -606,10 +655,16 @@ std::unique_ptr<ast> Parser::ParseStatement() {
   } else if (Peek().type == STRUCT) {
     return ParseStruct();
   } else if (Peek().type == BREAK) {
+    SourceLoc start = loc();
     Consume();
-    return std::make_unique<BreakNode>();
+    auto node = std::make_unique<BreakNode>();
+    node->loc = codeloc{start, loc()};
+    return node;
   } else if (Peek().type == CONTINUE) {
-    return std::make_unique<ContinueNode>();
+    SourceLoc start = loc();
+    auto node = std::make_unique<ContinueNode>();
+    node->loc = codeloc{start, loc()};
+    return node;
     Consume();
   } else {
     if (auto v = ParseExpression()) {

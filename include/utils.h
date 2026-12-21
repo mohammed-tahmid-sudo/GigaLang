@@ -87,3 +87,8 @@ struct SourceLoc {
   unsigned line;
   unsigned col;
 };
+
+struct codeloc {
+  SourceLoc start{};
+  SourceLoc end{};
+};
