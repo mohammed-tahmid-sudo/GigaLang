@@ -1,7 +1,6 @@
 #pragma once
 
 #include "lexer.h"
-#include <iterator>
 #include <llvm-21/llvm/IR/DerivedTypes.h>
 #include <llvm-21/llvm/IR/IRBuilder.h>
 #include <llvm-21/llvm/IR/LLVMContext.h>

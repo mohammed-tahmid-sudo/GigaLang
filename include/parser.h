@@ -2,7 +2,6 @@
 #include <ast.h>
 #include <lexer.h>
 #include <memory>
-#include <string_view>
 #include <vector>
 
 class Parser {
@@ -13,7 +12,7 @@ class Parser {
 
 public:
   Parser(std::vector<Token> inp, const std::string &s, Diagnostics &diag)
-      : input(inp), cc(s), diag(diag) {}
+      : input(inp), cc(s, diag), diag(diag) {}
   CodegenContext &getCodegenContext() { return cc; }
 
   // HELPER

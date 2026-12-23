@@ -1,9 +1,8 @@
 #pragma once
 #include <colors.h>
-#include <cstdlib>
 #include <iostream>
+#include <locs.h>
 #include <string>
-#include <utils.h>
 #include <vector>
 
 enum class DiagLevel { Note, Warning, Error, Fatal };

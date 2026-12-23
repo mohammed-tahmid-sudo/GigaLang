@@ -315,6 +315,7 @@ std::unique_ptr<ast> Parser::ParseFactor() {
       return nullptr;
     }
   }
+  return nullptr;
 }
 
 std::unique_ptr<ast> Parser::ParseField() {
@@ -662,10 +663,10 @@ std::unique_ptr<ast> Parser::ParseStatement() {
     return node;
   } else if (Peek().type == CONTINUE) {
     SourceLoc start = loc();
+    Consume();
     auto node = std::make_unique<ContinueNode>();
     node->loc = codeloc{start, loc()};
     return node;
-    Consume();
   } else {
     if (auto v = ParseExpression()) {
       return v;
@@ -742,58 +743,20 @@ void saveIRAndCompile(llvm::Module *module, const std::string &filename) {
 
 int main() {
   std::string src = R"(
-    func add(x: U32, y: U32) -> U32 {
-        return x + y;
-    }
   func main() -> U32 {
-
-    // // 1. Missing semicolon
-    // let a: U32 = 10;
-    //
-    // // 2. Missing closing array bracket
-    // let arr: U32[5];
-    //
-    // // 3. Invalid expression
-    // let b: U32 = 10 + 12 ;
-    //
-    //
-    // // 5. Missing closing parenthesis in if
-    // if (a > b ) {
-    //     return 1;
-    // }
-    //
-    // // 6. Missing expression after operator
-    // let c: U32 = 10 * 21;
-    //
-    // // 7. Missing right-hand side of assignment
-    // a = 23;
-    //
-    // // 8. Missing closing bracket in array access
-    // arr[1] = 20;
-    //
-    // // 9. Empty function argument
-    // // add(10, 23, 20);
-    //
-    // // 10. Missing function argument
-    // // add(10, );
-    //
-    // // 11. Missing struct field colon
-    // struct Person [
-    //     age: U32,
-    //     name: *U8 
-    // ];
-    //
-    // // 13. Unexpected comma
-    // let d: U32 = 10;
-    //
-    // let e: U32 = (10 + 20);
-    //
-    // 16. Missing closing brace
-    if (1 == 1) {
-        return 1;
+    let sum: U32 = 0;
+    let i: U32 = 0;
+    while (i < 5) {
+        i = i + 1;
+        if (i == 3) {
+            continue;
+        }
+        sum = sum + i;
     }
-
-    return 0;
+    if (sum == 12) {
+        return 0;
+    }
+    return 1;
 }
   )";
 
@@ -837,6 +800,12 @@ int main() {
     } catch (const std::exception &e) {
       std::cerr << "Codegen error: " << e.what() << std::endl;
     }
+  }
+  if (diag.hasErrors()) {
+    std::cerr << "\n"
+              << diag.getErrorCount()
+              << " error(s) during parsing; aborting.\n";
+    return EXIT_FAILURE;
   }
 
   std::cout << Colors::BOLD << Colors::RED

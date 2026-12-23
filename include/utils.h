@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Diagnosis.h"
 #include <colors.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/IRBuilder.h>
@@ -38,6 +39,8 @@ struct CodegenContext {
   llvm::BasicBlock *BreakBB = nullptr;
   llvm::BasicBlock *ContinueBB = nullptr;
 
+  Diagnostics &diag;
+
   // Scopes
   void pushScope() { NamedValuesStack.push_back({}); }
   void popScope() { NamedValuesStack.pop_back(); }
@@ -72,23 +75,13 @@ struct CodegenContext {
     }
   }
 
-  CodegenContext(const std::string &name)
+  CodegenContext(const std::string &name, Diagnostics &d)
       : TheContext(std::make_unique<llvm::LLVMContext>()),
         Builder(std::make_unique<llvm::IRBuilder<>>(*TheContext)),
-        Module(std::make_unique<llvm::Module>(name, *TheContext)) {}
+        Module(std::make_unique<llvm::Module>(name, *TheContext)), diag(d) {}
 };
 
 void show_debug(std::string &msg);
 
 llvm::Type *ComputeType(SystemType &type, CodegenContext &cc);
 
-struct SourceLoc {
-  std::string file;
-  unsigned line;
-  unsigned col;
-};
-
-struct codeloc {
-  SourceLoc start{};
-  SourceLoc end{};
-};

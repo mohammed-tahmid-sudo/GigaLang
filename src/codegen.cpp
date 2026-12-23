@@ -5,7 +5,6 @@
 #include <ast.h>
 #include <colors.h>
 #include <cstddef>
-#include <exception>
 #include <iostream>
 #include <llvm-21/llvm/TargetParser/Triple.h>
 #include <llvm/ADT/ArrayRef.h>
@@ -164,7 +163,8 @@ CodegenResults AssignmentNode::codegen(CodegenContext &cc) {
   CodegenResults RHS = rhs->codegen(cc);
 
   if (!LHS.ActualValueButAsAPointer || !RHS.ActualValue) {
-    throw std::runtime_error("YOU MESSED UP");
+    cc.diag.error(getloc().start, "YOU MESSED UP");
+    return {nullptr, nullptr, nullptr};
   }
 
   return {
@@ -269,8 +269,9 @@ CodegenResults VariableReferenceNode::codegen(CodegenContext &cc) {
   auto [ptr, type] = cc.lookupVariable(Name); // pointer
 
   if (!ptr) {
-    throw std::runtime_error(
-        "VariableReferenceNode Cannot find Variable named: " + Name);
+    cc.diag.error(getloc().start,
+                  "VariableReferenceNode Cannot find Variable named: " + Name);
+    return {nullptr, nullptr, nullptr};
   }
 
   // if (!ptr.first) {
@@ -404,8 +405,10 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
   CodegenResults L = Left->codegen(cc);
   CodegenResults R = Right->codegen(cc);
 
-  if (!L.ActualValue || !R.ActualValue)
-    throw std::runtime_error("Null operand in binary operation");
+  if (!L.ActualValue || !R.ActualValue) {
+    cc.diag.error(getloc().start, "Null operand in binary operation");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::Value *LHS = L.ActualValue;
   llvm::Value *RHS = R.ActualValue;
@@ -437,8 +440,10 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
       // Pointer - Integer or Pointer + Integer
       if (LT->isPointerTy() && RT->isIntegerTy()) {
 
-        if (Type != TokenType::PLUS && Type != TokenType::MINUS)
-          throw std::runtime_error("Invalid pointer arithmetic");
+        if (Type != TokenType::PLUS && Type != TokenType::MINUS) {
+          cc.diag.error(getloc().start, "Invalid pointer arithmetic");
+          return {nullptr, nullptr, nullptr};
+        }
 
         SystemType elementType = *L.Type;
         elementType.ptrdepth--;
@@ -460,8 +465,10 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
       // Integer + Pointer
       if (LT->isIntegerTy() && RT->isPointerTy()) {
 
-        if (Type != TokenType::PLUS)
-          throw std::runtime_error("Invalid pointer arithmetic");
+        if (Type != TokenType::PLUS) {
+          cc.diag.error(getloc().start, "Invalid pointer arithmetic");
+          return {nullptr, nullptr, nullptr};
+        }
 
         SystemType elementType = *R.Type;
         elementType.ptrdepth--;
@@ -477,17 +484,20 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
         return {result, result, std::make_unique<SystemType>(*R.Type)};
       }
 
-      throw std::runtime_error(
-          "Cannot perform arithmetic on incompatible pointers");
+      cc.diag.error(getloc().start,
+                    "Cannot perform arithmetic on incompatible pointers");
+      return {nullptr, nullptr, nullptr};
     }
 
     // Normal integer arithmetic
     if (LT != RT) {
       if (LT->isIntegerTy() && RT->isIntegerTy())
         RHS = cc.Builder->CreateIntCast(RHS, LT, true);
-      else
-        throw std::runtime_error(
-            "Cannot perform arithmetic on incompatible types");
+      else {
+        cc.diag.error(getloc().start,
+                      "Cannot perform arithmetic on incompatible types");
+        return {nullptr, nullptr, nullptr};
+      }
     }
 
     llvm::Value *result = nullptr;
@@ -527,8 +537,10 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
     if (LT != RT) {
       if (LT->isIntegerTy() && RT->isIntegerTy())
         RHS = cc.Builder->CreateIntCast(RHS, LT, true);
-      else
-        throw std::runtime_error("Cannot compare incompatible types");
+      else {
+        cc.diag.error(getloc().start, "Cannot compare incompatible types");
+        return {nullptr, nullptr, nullptr};
+      }
     }
 
     llvm::Value *result = nullptr;
@@ -590,13 +602,14 @@ CodegenResults BinaryOperationNode::codegen(CodegenContext &cc) {
   }
 
   default:
-    throw std::runtime_error("Unknown binary operator");
+    cc.diag.error(getloc().start, "Unknown binary operator");
+    return {nullptr, nullptr, nullptr};
   }
 }
 
 CodegenResults BreakNode::codegen(CodegenContext &cc) {
   if (!cc.BreakBB) {
-    std::cerr << "Error: 'break' not inside a loop.\n";
+    cc.diag.error(getloc().start, "Not appropriate for break to be here");
     return {nullptr, nullptr, nullptr};
   }
   return {cc.Builder->CreateBr(cc.BreakBB), nullptr, nullptr};
@@ -608,8 +621,10 @@ CodegenResults CallNode::codegen(CodegenContext &cc) {
   if (!callee)
     return {nullptr, nullptr, nullptr};
 
-  if (callee->arg_size() != args.size())
-    throw std::runtime_error("Argument count mismatch in function call");
+  if (callee->arg_size() != args.size()) {
+    cc.diag.error(getloc().start, "Argument count mismatch in function call");
+    return {nullptr, nullptr, nullptr};
+  }
 
   std::vector<llvm::Value *> argVals;
 
@@ -628,7 +643,9 @@ CodegenResults CallNode::codegen(CodegenContext &cc) {
       if (v->getType()->isIntegerTy() && expected->isIntegerTy()) {
         v = cc.Builder->CreateIntCast(v, expected, true);
       } else {
-        throw std::runtime_error("Type mismatch in function call argument");
+        cc.diag.error(getloc().start,
+                      "Type mismatch in function call argument");
+        return {nullptr, nullptr, nullptr};
       }
     }
 
@@ -656,7 +673,8 @@ CodegenResults CallNode::codegen(CodegenContext &cc) {
 
 CodegenResults ContinueNode::codegen(CodegenContext &cc) {
   if (!cc.ContinueBB) {
-    throw std::runtime_error("'continue' used outside a loop");
+    cc.diag.error(getloc().start, "'continue' used outside a loop");
+    return {nullptr, nullptr, nullptr};
   }
 
   cc.Builder->CreateBr(cc.ContinueBB);
@@ -766,8 +784,10 @@ CodegenResults ArrayLiteralNode::codegen(CodegenContext &cc) {
   for (auto &element : Elements) {
     auto result = element->codegen(cc);
 
-    if (!result.ActualValue)
-      throw std::runtime_error("Invalid array element");
+    if (!result.ActualValue) {
+      cc.diag.error(getloc().start, "Invalid array element");
+      return {nullptr, nullptr, nullptr};
+    }
 
     auto *constant = llvm::dyn_cast<llvm::Constant>(result.ActualValue);
 
@@ -810,16 +830,22 @@ CodegenResults ArrayLiteralNode::codegen(CodegenContext &cc) {
 CodegenResults ArrayAccessNode::codegen(CodegenContext &cc) {
   auto [arrayPtr, arrayType] = cc.lookupVariable(arrayName);
 
-  if (!arrayPtr)
-    throw std::runtime_error("Array not found: " + arrayName);
+  if (!arrayPtr) {
+    cc.diag.error(getloc().start, "Array not found: " + arrayName);
+    return {nullptr, nullptr, nullptr};
+  }
 
   CodegenResults idx = indexExpr->codegen(cc);
 
-  if (!idx.ActualValue)
-    throw std::runtime_error("Invalid array index");
+  if (!idx.ActualValue) {
+    cc.diag.error(getloc().start, "Invalid array index");
+    return {nullptr, nullptr, nullptr};
+  }
 
-  if (!idx.ActualValue->getType()->isIntegerTy())
-    throw std::runtime_error("Array index must be an integer");
+  if (!idx.ActualValue->getType()->isIntegerTy()) {
+    cc.diag.error(getloc().start, "Array index must be an integer");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::Value *elementPtr = nullptr;
 
@@ -846,7 +872,8 @@ CodegenResults ArrayAccessNode::codegen(CodegenContext &cc) {
                                                idx.ActualValue, "arrayidx");
 
   } else {
-    throw std::runtime_error("Variable is not an array: " + arrayName);
+    cc.diag.error(getloc().start, "Variable is not an array: " + arrayName);
+    return {nullptr, nullptr, nullptr};
   }
 
   return {cc.Builder->CreateLoad(elementType, elementPtr, "arrayelem"),
@@ -854,8 +881,10 @@ CodegenResults ArrayAccessNode::codegen(CodegenContext &cc) {
 }
 
 CodegenResults SyscallNode::codegen(CodegenContext &cc) {
-  if (!cc.TheContext || !cc.Builder)
-    throw std::runtime_error("SyscallNode: invalid codegen context");
+  if (!cc.TheContext || !cc.Builder) {
+    cc.diag.error(getloc().start, "SyscallNode: invalid codegen context");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::Type *i64Ty = llvm::Type::getInt64Ty(*cc.TheContext);
 
@@ -863,15 +892,20 @@ CodegenResults SyscallNode::codegen(CodegenContext &cc) {
   llvmArgs.reserve(6);
 
   for (size_t i = 0; i < args.size(); i++) {
-    if (!args[i])
-      throw std::runtime_error("SyscallNode: null argument at index " +
-                               std::to_string(i));
+    if (!args[i]) {
+      cc.diag.error(getloc().start,
+                    "SyscallNode: null argument at index " + std::to_string(i));
+      return {nullptr, nullptr, nullptr};
+    }
 
     CodegenResults result = args[i]->codegen(cc);
 
-    if (!result.ActualValue)
-      throw std::runtime_error("SyscallNode: failed to generate argument " +
-                               std::to_string(i));
+    if (!result.ActualValue) {
+      cc.diag.error(getloc().start,
+                    "SyscallNode: failed to generate argument " +
+                        std::to_string(i));
+      return {nullptr, nullptr, nullptr};
+    }
 
     llvm::Value *value = result.ActualValue;
 
@@ -881,21 +915,26 @@ CodegenResults SyscallNode::codegen(CodegenContext &cc) {
       } else if (value->getType()->isPointerTy()) {
         value = cc.Builder->CreatePtrToInt(value, i64Ty);
       } else {
-        throw std::runtime_error("SyscallNode: unsupported argument type");
+        cc.diag.error(getloc().start, "SyscallNode: unsupported argument type");
+        return {nullptr, nullptr, nullptr};
       }
     }
 
     llvmArgs.push_back(value);
   }
 
-  if (llvmArgs.size() > 6)
-    throw std::runtime_error("SyscallNode: too many arguments (max 6)");
+  if (llvmArgs.size() > 6) {
+    cc.diag.error(getloc().start, "SyscallNode: too many arguments (max 6)");
+    return {nullptr, nullptr, nullptr};
+  }
 
   while (llvmArgs.size() < 6)
     llvmArgs.push_back(llvm::ConstantInt::get(i64Ty, 0));
 
-  if (name < 0)
-    throw std::runtime_error("SyscallNode: invalid syscall number");
+  if (name < 0) {
+    cc.diag.error(getloc().start, "SyscallNode: invalid syscall number");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::Value *syscallNum = llvm::ConstantInt::get(i64Ty, name);
 
@@ -922,8 +961,10 @@ CodegenResults SyscallNode::codegen(CodegenContext &cc) {
 CodegenResults PointerReferenceNode::codegen(CodegenContext &cc) {
   CodegenResults var = name->codegen(cc);
 
-  if (!var.ActualValueButAsAPointer)
-    throw std::runtime_error("Cannot take address of this value");
+  if (!var.ActualValueButAsAPointer) {
+    cc.diag.error(getloc().start, "Cannot take address of this value");
+    return {nullptr, nullptr, nullptr};
+  }
 
   SystemType pointerType = *var.Type;
   pointerType.is_ptr = true;
@@ -944,18 +985,24 @@ CodegenResults DeReferenceNode::codegen(CodegenContext &cc) {
 }
 
 CodegenResults CastNode::codegen(CodegenContext &cc) {
-  if (!Value || !targetType)
-    throw std::runtime_error("Invalid cast expression");
+  if (!Value || !targetType) {
+    cc.diag.error(getloc().start, "Invalid cast expression");
+    return {nullptr, nullptr, nullptr};
+  }
 
   CodegenResults v = Value->codegen(cc);
 
-  if (!v.ActualValue || !v.Type)
-    throw std::runtime_error("Cannot cast this value");
+  if (!v.ActualValue || !v.Type) {
+    cc.diag.error(getloc().start, "Cannot cast this value");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::Type *targetLLVMType = ComputeType(*targetType, cc);
 
-  if (!targetLLVMType)
-    throw std::runtime_error("Invalid target type for cast");
+  if (!targetLLVMType) {
+    cc.diag.error(getloc().start, "Invalid target type for cast");
+    return {nullptr, nullptr, nullptr};
+  }
 
   bool sourceIsSigned = v.Type->kind == SINGED;
   bool targetIsSigned = targetType->kind == SINGED;
@@ -963,8 +1010,10 @@ CodegenResults CastNode::codegen(CodegenContext &cc) {
   llvm::Value *result = castValue(*cc.Builder, v.ActualValue, targetLLVMType,
                                   sourceIsSigned, targetIsSigned);
 
-  if (!result)
-    throw std::runtime_error("Unsupported cast");
+  if (!result) {
+    cc.diag.error(getloc().start, "Unsupported cast");
+    return {nullptr, nullptr, nullptr};
+  }
 
   return {result, nullptr, std::make_unique<SystemType>(*targetType)};
 }
@@ -983,14 +1032,18 @@ CodegenResults StructCreateNode::codegen(CodegenContext &cc) {
 
   size_t index = 0;
   for (const auto &[fieldName, fieldType] : types) {
-    if (!fieldType)
-      throw std::runtime_error("Missing type for field: " + fieldName);
+    if (!fieldType) {
+      cc.diag.error(getloc().start, "Missing type for field: " + fieldName);
+      return {nullptr, nullptr, nullptr};
+    }
 
     SystemType systemType = *fieldType;
     llvm::Type *llvmType = ComputeType(systemType, cc);
 
-    if (!llvmType || !llvm::StructType::isValidElementType(llvmType))
-      throw std::runtime_error("Invalid type for field: " + fieldName);
+    if (!llvmType || !llvm::StructType::isValidElementType(llvmType)) {
+      cc.diag.error(getloc().start, "Invalid type for field: " + fieldName);
+      return {nullptr, nullptr, nullptr};
+    }
 
     fieldTypes.push_back(llvmType);
     fields.emplace_back(fieldName, index++, systemType);
@@ -1003,28 +1056,40 @@ CodegenResults StructCreateNode::codegen(CodegenContext &cc) {
 }
 
 CodegenResults FieldAccessNode::codegen(CodegenContext &cc) {
-  if (!base)
-    throw std::runtime_error("FieldAccess: missing base expression");
+  if (!base) {
+    cc.diag.error(getloc().start, "FieldAccess: missing base expression");
+    return {nullptr, nullptr, nullptr};
+  }
 
   CodegenResults baseResult = base->codegen(cc);
 
-  if (!baseResult.Type)
-    throw std::runtime_error("FieldAccess: base type is null");
+  if (!baseResult.Type) {
+    cc.diag.error(getloc().start, "FieldAccess: base type is null");
+    return {nullptr, nullptr, nullptr};
+  }
 
   const SystemType &baseType = *baseResult.Type;
 
-  if (baseType.kind != STRUCTS || baseType.is_arr)
-    throw std::runtime_error("Field access on non-struct type");
+  if (baseType.kind != STRUCTS || baseType.is_arr) {
+    cc.diag.error(getloc().start, "Field access on non-struct type");
+    return {nullptr, nullptr, nullptr};
+  }
 
-  if (baseType.is_ptr && baseType.ptrdepth != 1)
-    throw std::runtime_error(
+  if (baseType.is_ptr && baseType.ptrdepth != 1) {
+    cc.diag.error(
+        getloc().start,
         "Field access requires a struct or a single-level struct pointer");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::StructType *structType = cc.lookupStruct(baseType.struct_name);
 
   auto it = cc.StructsToPair.find(structType);
-  if (it == cc.StructsToPair.end())
-    throw std::runtime_error("Unknown struct type: " + baseType.struct_name);
+  if (it == cc.StructsToPair.end()) {
+    cc.diag.error(getloc().start,
+                  "Unknown struct type: " + baseType.struct_name);
+    return {nullptr, nullptr, nullptr};
+  }
 
   for (const auto &[fieldName, index, fieldType] : it->second) {
     if (fieldName != name)
@@ -1033,8 +1098,10 @@ CodegenResults FieldAccessNode::codegen(CodegenContext &cc) {
     auto resultType = std::make_unique<SystemType>(fieldType);
     llvm::Type *llvmFieldType = ComputeType(*resultType, cc);
 
-    if (!llvmFieldType)
-      throw std::runtime_error("Invalid type for field: " + name);
+    if (!llvmFieldType) {
+      cc.diag.error(getloc().start, "Invalid type for field: " + name);
+      return {nullptr, nullptr, nullptr};
+    }
 
     // For a struct pointer, its value is the address of the struct.
     // For a struct lvalue, use its stored address.
@@ -1043,8 +1110,11 @@ CodegenResults FieldAccessNode::codegen(CodegenContext &cc) {
                                      : baseResult.ActualValueButAsAPointer;
 
     if (structAddress) {
-      if (!structAddress->getType()->isPointerTy())
-        throw std::runtime_error("FieldAccess: base address is not a pointer");
+      if (!structAddress->getType()->isPointerTy()) {
+        cc.diag.error(getloc().start,
+                      "FieldAccess: base address is not a pointer");
+        return {nullptr, nullptr, nullptr};
+      }
 
       llvm::Value *fieldAddress =
           cc.Builder->CreateStructGEP(structType, structAddress, index);
@@ -1063,38 +1133,52 @@ CodegenResults FieldAccessNode::codegen(CodegenContext &cc) {
       return {fieldValue, nullptr, std::move(resultType)};
     }
 
-    throw std::runtime_error("FieldAccess: base has no usable value");
+    cc.diag.error(getloc().start, "FieldAccess: base has no usable value");
+    return {nullptr, nullptr, nullptr};
   }
 
-  throw std::runtime_error("Invalid field: " + name);
+  cc.diag.error(getloc().start, "Invalid field: " + name);
+  return {nullptr, nullptr, nullptr};
 }
 
 CodegenResults PointerFieldAccessNode::codegen(CodegenContext &cc) {
-  if (!base)
-    throw std::runtime_error("PointerFieldAccess: missing base expression");
+  if (!base) {
+    cc.diag.error(getloc().start,
+                  "PointerFieldAccess: missing base expression");
+    return {nullptr, nullptr, nullptr};
+  }
 
   CodegenResults BASE = base->codegen(cc);
 
-  if (!BASE.Type)
-    throw std::runtime_error("PointerFieldAccess: base type is null");
+  if (!BASE.Type) {
+    cc.diag.error(getloc().start, "PointerFieldAccess: base type is null");
+    return {nullptr, nullptr, nullptr};
+  }
 
   if (BASE.Type->kind != STRUCTS || !BASE.Type->is_ptr ||
       BASE.Type->ptrdepth != 1 || BASE.Type->is_arr) {
-    throw std::runtime_error(
+    cc.diag.error(
+        getloc().start,
         "PointerFieldAccess: base must be a single-level struct pointer");
+    return {nullptr, nullptr, nullptr};
   }
 
   llvm::Value *basePtr = BASE.ActualValue;
 
-  if (!basePtr || !basePtr->getType()->isPointerTy())
-    throw std::runtime_error("PointerFieldAccess: base is not a pointer value");
+  if (!basePtr || !basePtr->getType()->isPointerTy()) {
+    cc.diag.error(getloc().start,
+                  "PointerFieldAccess: base is not a pointer value");
+    return {nullptr, nullptr, nullptr};
+  }
 
   llvm::StructType *structType = cc.lookupStruct(BASE.Type->struct_name);
 
   auto it = cc.StructsToPair.find(structType);
-  if (it == cc.StructsToPair.end())
-    throw std::runtime_error("PointerFieldAccess: unknown struct type: " +
-                             BASE.Type->struct_name);
+  if (it == cc.StructsToPair.end()) {
+    cc.diag.error(getloc().start, "PointerFieldAccess: unknown struct type: " +
+                                      BASE.Type->struct_name);
+    return {nullptr, nullptr, nullptr};
+  }
 
   for (const auto &[fieldName, index, fieldType] : it->second) {
     if (fieldName != name)
@@ -1103,9 +1187,11 @@ CodegenResults PointerFieldAccessNode::codegen(CodegenContext &cc) {
     auto resultType = std::make_unique<SystemType>(fieldType);
     llvm::Type *llvmFieldType = ComputeType(*resultType, cc);
 
-    if (!llvmFieldType)
-      throw std::runtime_error("PointerFieldAccess: invalid type for field: " +
-                               name);
+    if (!llvmFieldType) {
+      cc.diag.error(getloc().start,
+                    "PointerFieldAccess: invalid type for field: " + name);
+      return {nullptr, nullptr, nullptr};
+    }
 
     llvm::Value *fieldPtr =
         cc.Builder->CreateStructGEP(structType, basePtr, index);
@@ -1115,5 +1201,6 @@ CodegenResults PointerFieldAccessNode::codegen(CodegenContext &cc) {
     return {fieldValue, fieldPtr, std::move(resultType)};
   }
 
-  throw std::runtime_error("Invalid field: " + name);
+  cc.diag.error(getloc().start, "Invalid field: " + name);
+  return {nullptr, nullptr, nullptr};
 }
