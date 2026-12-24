@@ -1,5 +1,3 @@
-#include "ast.h"
-#include <iostream>
 #include <llvm-21/llvm/IR/Type.h>
 #include <llvm-21/llvm/Support/Casting.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -49,7 +47,6 @@ std::unique_ptr<SystemType> CreateSystemType(TypeKind kind, std::uint16_t size,
                                              bool is_ptr, size_t ptrdepth,
                                              bool is_arr, size_t size_arr,
                                              std::string struct_name) {
-
   return std::make_unique<SystemType>(SystemType{
       kind, size, is_ptr, ptrdepth, is_arr, size_arr, std::move(struct_name)});
 }

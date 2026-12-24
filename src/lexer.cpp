@@ -1,9 +1,6 @@
 #include <ast.h>
 #include <cctype>
 #include <colors.h>
-#include <cstdio>
-#include <iomanip>
-#include <iostream>
 #include <lexer.h>
 #include <llvm-21/llvm/IR/InlineAsm.h>
 #include <string>
