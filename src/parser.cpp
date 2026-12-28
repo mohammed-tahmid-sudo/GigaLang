@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <llvm-21/llvm/Support/AtomicOrdering.h>
@@ -29,6 +30,7 @@
 #include <llvm/TargetParser/Host.h>
 #include <memory>
 #include <parser.h>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -685,6 +687,25 @@ std::vector<std::unique_ptr<ast>> Parser::Parse() {
   std::vector<std::unique_ptr<ast>> output;
 
   while (Peek().type != TokenType::EOF_TOKEN) {
+    if (Peek().type == IMPORT) {
+      Consume();
+      if (Peek().type == STRING_LITERAL) {
+        std::string loc = Peek().value;
+        Consume();
+
+        std::ifstream file(loc);
+
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        std::string content = buffer.str();
+
+        Lexer lex(content);
+        std::vector<Token> out = lex.lexer();
+        while (!out.empty() && out.back().type == TokenType::EOF_TOKEN)
+          out.pop_back();
+        input.insert(input.begin() + x, out.begin(), out.end());
+      }
+    }
     if (Peek().type == TokenType::SEMICOLON) {
       Consume();
       continue;
@@ -743,20 +764,10 @@ void saveIRAndCompile(llvm::Module *module, const std::string &filename) {
 
 int main() {
   std::string src = R"(
+ @import "/home/tahmid/main.gl"
+
   func main() -> U32 {
-    let sum: U32 = 0;
-    let i: U32 = 0;
-    while (i < 5) {
-        i = i + 1;
-        if (i == 3) {
-            continue;
-        }
-        sum = sum + i;
-    }
-    if (sum == 12) {
-        return 0;
-    }
-    return 1;
+  	return add(1, 2);
 }
   )";
 
